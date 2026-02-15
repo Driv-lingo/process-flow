@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { Check, X } from "lucide-react";
 import { format } from "date-fns";
+import { logAudit } from "@/lib/audit";
 
 export default function Approvals() {
   const [approvals, setApprovals] = useState<any[]>([]);
@@ -29,6 +30,7 @@ export default function Approvals() {
         body: { approval_id: approvalId, decision },
       });
       if (res.error) throw new Error(res.error.message);
+      logAudit(`approval.${decision}`, "approval", approvalId);
       toast({ title: `Approval ${decision}`, description: `The run has been ${decision}.` });
       fetchApprovals();
     } catch (err: any) {

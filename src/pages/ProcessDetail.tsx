@@ -12,6 +12,7 @@ import { Plus, Code2, Shield, Play, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
+import { logAudit } from "@/lib/audit";
 
 export default function ProcessDetail() {
   const { id } = useParams<{ id: string }>();
@@ -46,6 +47,7 @@ export default function ProcessDetail() {
       const result = res.data;
       setRunOpen(false);
       setRunInput("{}");
+      logAudit("run.created", "run", result.run_id, { process_id: id, status: result.status });
       toast({
         title: result.status === "pending_approval" ? "Approval Required" : "Run Started",
         description: result.status === "pending_approval"
@@ -89,6 +91,7 @@ export default function ProcessDetail() {
         created_by: user.id,
       });
       if (error) throw error;
+      logAudit("version.created", "process", id, { version: nextVersion });
       setVersionOpen(false);
       setInputSchema("{}");
       setOutputSchema("{}");
@@ -235,6 +238,7 @@ export default function ProcessDetail() {
                 if (error) {
                   toast({ title: "Error", description: error.message, variant: "destructive" });
                 } else {
+                  logAudit("policy.created", "process", id, { policy_name: policyName, type: policyType });
                   setPolicyOpen(false);
                   setPolicyName("");
                   const { data } = await supabase.from("policies").select("*").eq("process_id", id);
@@ -278,6 +282,7 @@ export default function ProcessDetail() {
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
                     onClick={async () => {
                       await supabase.from("policies").delete().eq("id", pol.id);
+                      logAudit("policy.deleted", "process", id, { policy_id: pol.id });
                       const { data } = await supabase.from("policies").select("*").eq("process_id", id);
                       setPolicies(data ?? []);
                     }}
