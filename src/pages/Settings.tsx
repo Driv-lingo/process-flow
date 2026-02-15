@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { User, Building2, Users, Key, Copy, Trash2, Plus } from "lucide-react";
+import { logAudit } from "@/lib/audit";
 import StatusBadge from "@/components/StatusBadge";
 import {
   Dialog,
@@ -117,6 +118,7 @@ export default function Settings() {
     if (error) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } else {
+      logAudit("api_key.created", "api_key", undefined, { name: newKeyName.trim() });
       setGeneratedKey(rawKey);
       // Refresh keys list
       const { data: keys } = await supabase
@@ -139,6 +141,7 @@ export default function Settings() {
     if (error) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } else {
+      logAudit("api_key.revoked", "api_key", keyId);
       setApiKeys((prev) => prev.filter((k) => k.id !== keyId));
       toast({ title: "Revoked", description: "API key has been revoked." });
     }

@@ -15,22 +15,26 @@ import {
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { useUserRole } from "@/hooks/useUserRole";
 
-const navItems = [
-  { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
-  { to: "/processes", icon: Workflow, label: "Processes" },
-  { to: "/runs", icon: Play, label: "Runs" },
-  { to: "/approvals", icon: CheckCircle2, label: "Approvals" },
-  { to: "/drift-tests", icon: FlaskConical, label: "Drift Tests" },
-  { to: "/webhooks", icon: Webhook, label: "Webhooks" },
-  { to: "/audit-log", icon: ScrollText, label: "Audit Log" },
-  { to: "/settings", icon: Settings, label: "Settings" },
+const allNavItems = [
+  { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", adminOnly: false },
+  { to: "/processes", icon: Workflow, label: "Processes", adminOnly: false },
+  { to: "/runs", icon: Play, label: "Runs", adminOnly: false },
+  { to: "/approvals", icon: CheckCircle2, label: "Approvals", adminOnly: false },
+  { to: "/drift-tests", icon: FlaskConical, label: "Drift Tests", adminOnly: false },
+  { to: "/webhooks", icon: Webhook, label: "Webhooks", adminOnly: true },
+  { to: "/audit-log", icon: ScrollText, label: "Audit Log", adminOnly: true },
+  { to: "/settings", icon: Settings, label: "Settings", adminOnly: false },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { isAdmin } = useUserRole();
+
+  const navItems = allNavItems.filter((item) => !item.adminOnly || isAdmin);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
