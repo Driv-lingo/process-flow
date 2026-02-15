@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, getServiceClient } from "../_shared/supabase.ts";
-import { createTinyFishRun } from "../_shared/tinyfish.ts";
+import { submitTinyFishRun } from "../_shared/tinyfish.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -84,45 +84,33 @@ serve(async (req) => {
       );
     }
 
-    // Update status to running
-    await db.from("process_runs").update({
-      status: "running",
-      started_at: new Date().toISOString(),
-    }).eq("id", run.id);
-
-    await db.from("run_events").insert({
-      run_id: run.id,
-      event_type: "started",
-      payload: {},
-    });
-
-    // Execute via TinyFish
+    // Submit to TinyFish (fire-and-forget — returns immediately)
     try {
       const goal = version.instructions ?? "Complete the task";
       const url = (input_data as any)?.url ?? "about:blank";
 
-      const tfResult = await createTinyFishRun({ url, goal, input_data });
+      const tfResult = await submitTinyFishRun({ url, goal, input_data });
 
-      // Update run with result
+      // Update run to running with TinyFish run ID
       await db.from("process_runs").update({
+        status: "running",
+        started_at: new Date().toISOString(),
         tinyfish_run_id: tfResult.id,
-        status: "completed",
-        completed_at: new Date().toISOString(),
-        output_data: tfResult.result ?? {},
-        goal_success: true,
+        streaming_url: tfResult.streamingUrl ?? null,
       }).eq("id", run.id);
 
       await db.from("run_events").insert({
         run_id: run.id,
-        event_type: "completed",
+        event_type: "started",
         payload: { tinyfish_run_id: tfResult.id },
       });
 
       return new Response(
         JSON.stringify({
           run_id: run.id,
-          status: "completed",
-          output: tfResult.result,
+          status: "running",
+          tinyfish_run_id: tfResult.id,
+          streaming_url: tfResult.streamingUrl,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );

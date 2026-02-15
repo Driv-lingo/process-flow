@@ -18,8 +18,63 @@ export interface TinyFishRunResult {
   status: string;
   result?: unknown;
   streamingUrl?: string;
+  goalSuccess?: boolean;
+  output?: unknown;
+  failureReason?: string;
 }
 
+/** Fire-and-forget: submit a run and return immediately with the run ID */
+export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ id: string; streamingUrl?: string }> {
+  const res = await fetch(`${TINYFISH_BASE}/run`, {
+    method: "POST",
+    headers: {
+      "X-API-Key": getApiKey(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      url: params.url,
+      goal: params.goal,
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`TinyFish submit failed [${res.status}]: ${body}`);
+  }
+
+  const data = await res.json();
+  return {
+    id: data.id ?? data.runId ?? crypto.randomUUID(),
+    streamingUrl: data.streamingUrl ?? data.streaming_url,
+  };
+}
+
+/** Poll TinyFish for run status */
+export async function getTinyFishRun(runId: string): Promise<TinyFishRunResult> {
+  const res = await fetch(`${TINYFISH_BASE}/run/${runId}`, {
+    headers: {
+      "X-API-Key": getApiKey(),
+    },
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`TinyFish poll failed [${res.status}]: ${body}`);
+  }
+
+  const data = await res.json();
+  return {
+    id: runId,
+    status: data.status ?? "unknown",
+    result: data.result,
+    output: data.output ?? data.result,
+    goalSuccess: data.goalSuccess ?? data.goal_success,
+    streamingUrl: data.streamingUrl,
+    failureReason: data.failureReason ?? data.failure_reason,
+  };
+}
+
+/** Legacy: synchronous SSE run (kept for backward compat) */
 export async function createTinyFishRun(params: TinyFishRunRequest): Promise<TinyFishRunResult> {
   const res = await fetch(`${TINYFISH_BASE}/run-sse`, {
     method: "POST",
@@ -38,7 +93,6 @@ export async function createTinyFishRun(params: TinyFishRunRequest): Promise<Tin
     throw new Error(`TinyFish run failed [${res.status}]: ${body}`);
   }
 
-  // Read SSE stream to completion
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let fullText = "";
@@ -50,21 +104,18 @@ export async function createTinyFishRun(params: TinyFishRunRequest): Promise<Tin
     const chunk = decoder.decode(value, { stream: true });
     fullText += chunk;
 
-    // Parse SSE events from chunk
     const lines = chunk.split("\n");
     for (const line of lines) {
       if (line.startsWith("data: ")) {
         try {
           lastEventData = JSON.parse(line.slice(6));
         } catch {
-          // not JSON, just text
           lastEventData = { text: line.slice(6) };
         }
       }
     }
   }
 
-  // Return parsed result
   const runId = crypto.randomUUID();
   return {
     id: runId,
