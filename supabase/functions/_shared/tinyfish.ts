@@ -25,9 +25,10 @@ export interface TinyFishRunResult {
 
 /** Fire-and-forget: submit a run and return immediately with the run ID */
 export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ id: string; streamingUrl?: string }> {
-  // Use a 30s timeout — TinyFish /run may block until completion
+  // Use a 140s timeout — TinyFish /run is synchronous and waits for completion.
+  // Edge functions have a 150s limit, so we use 140s to leave room for DB writes.
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = setTimeout(() => controller.abort(), 140_000);
 
   try {
     const res = await fetch(`${TINYFISH_BASE}/run`, {
@@ -60,7 +61,7 @@ export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ i
     if (err instanceof DOMException && err.name === "AbortError") {
       // TinyFish didn't respond in time — return a placeholder ID
       // The get-run poller will pick up the actual status later
-      console.warn("TinyFish /run timed out after 30s, returning placeholder");
+      console.warn("TinyFish /run timed out after 140s, returning placeholder");
       return { id: `pending-${crypto.randomUUID()}` };
     }
     throw err;
