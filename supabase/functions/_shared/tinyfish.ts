@@ -25,28 +25,46 @@ export interface TinyFishRunResult {
 
 /** Fire-and-forget: submit a run and return immediately with the run ID */
 export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ id: string; streamingUrl?: string }> {
-  const res = await fetch(`${TINYFISH_BASE}/run`, {
-    method: "POST",
-    headers: {
-      "X-API-Key": getApiKey(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      url: params.url,
-      goal: params.goal,
-    }),
-  });
+  // Use a 30s timeout — TinyFish /run may block until completion
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30_000);
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`TinyFish submit failed [${res.status}]: ${body}`);
+  try {
+    const res = await fetch(`${TINYFISH_BASE}/run`, {
+      method: "POST",
+      headers: {
+        "X-API-Key": getApiKey(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        url: params.url,
+        goal: params.goal,
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`TinyFish submit failed [${res.status}]: ${body}`);
+    }
+
+    const data = await res.json();
+    return {
+      id: data.id ?? data.runId ?? crypto.randomUUID(),
+      streamingUrl: data.streamingUrl ?? data.streaming_url,
+    };
+  } catch (err: unknown) {
+    clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      // TinyFish didn't respond in time — return a placeholder ID
+      // The get-run poller will pick up the actual status later
+      console.warn("TinyFish /run timed out after 30s, returning placeholder");
+      return { id: `pending-${crypto.randomUUID()}` };
+    }
+    throw err;
   }
-
-  const data = await res.json();
-  return {
-    id: data.id ?? data.runId ?? crypto.randomUUID(),
-    streamingUrl: data.streamingUrl ?? data.streaming_url,
-  };
 }
 
 /** Poll TinyFish for run status */
