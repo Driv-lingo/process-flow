@@ -9,6 +9,8 @@ import {
   LogOut,
   Menu,
   X,
+  Webhook,
+  ScrollText,
 } from "lucide-react";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,6 +22,8 @@ const navItems = [
   { to: "/runs", icon: Play, label: "Runs" },
   { to: "/approvals", icon: CheckCircle2, label: "Approvals" },
   { to: "/drift-tests", icon: FlaskConical, label: "Drift Tests" },
+  { to: "/webhooks", icon: Webhook, label: "Webhooks" },
+  { to: "/audit-log", icon: ScrollText, label: "Audit Log" },
   { to: "/settings", icon: Settings, label: "Settings" },
 ];
 
