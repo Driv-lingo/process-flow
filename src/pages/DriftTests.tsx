@@ -21,8 +21,16 @@ export default function DriftTests() {
   useEffect(() => { fetchTests(); }, []);
 
   const handleRunNow = async (testId: string) => {
-    toast({ title: "Drift test queued", description: "The test will run shortly via the execution engine." });
-    // In a full implementation, this would call the edge function
+    try {
+      const res = await supabase.functions.invoke("run-drift-tests", {
+        body: { test_id: testId },
+      });
+      if (res.error) throw new Error(res.error.message);
+      toast({ title: "Drift test started", description: `Run ${res.data.run_id} created.` });
+      fetchTests();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
   };
 
   return (

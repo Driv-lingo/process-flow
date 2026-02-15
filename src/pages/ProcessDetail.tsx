@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import StatusBadge from "@/components/StatusBadge";
-import { Plus, Code2, Shield } from "lucide-react";
+import { Plus, Code2, Shield, Play } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
@@ -24,8 +24,31 @@ export default function ProcessDetail() {
   const [instructions, setInstructions] = useState("");
   const [browserProfile, setBrowserProfile] = useState("lite");
   const [creating, setCreating] = useState(false);
+  const [running, setRunning] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
+
+  const handleRunProcess = async () => {
+    if (!user || !id) return;
+    setRunning(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await supabase.functions.invoke("run-process", {
+        body: { process_id: id, input_data: {} },
+      });
+      if (res.error) throw new Error(res.error.message);
+      const result = res.data;
+      toast({
+        title: result.status === "pending_approval" ? "Approval Required" : "Run Started",
+        description: result.status === "pending_approval"
+          ? "This run requires approval before execution."
+          : `Run ${result.run_id} is now executing.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+    setRunning(false);
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -81,6 +104,10 @@ export default function ProcessDetail() {
           {process.description && <p className="text-sm text-muted-foreground mt-1">{process.description}</p>}
           <div className="mt-2"><StatusBadge status={process.status} /></div>
         </div>
+        <Button onClick={handleRunProcess} disabled={running || versions.length === 0}>
+          <Play className="w-4 h-4 mr-2" />
+          {running ? "Starting..." : "Run Process"}
+        </Button>
       </div>
 
       {/* Versions */}
