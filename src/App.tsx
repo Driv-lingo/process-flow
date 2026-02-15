@@ -14,6 +14,8 @@ import RunDetail from "@/pages/RunDetail";
 import Approvals from "@/pages/Approvals";
 import DriftTests from "@/pages/DriftTests";
 import Settings from "@/pages/Settings";
+import Webhooks from "@/pages/Webhooks";
+import AuditLog from "@/pages/AuditLog";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -49,6 +51,8 @@ const App = () => (
           <Route path="/approvals" element={<ProtectedRoute><Approvals /></ProtectedRoute>} />
           <Route path="/drift-tests" element={<ProtectedRoute><DriftTests /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+          <Route path="/webhooks" element={<ProtectedRoute><Webhooks /></ProtectedRoute>} />
+          <Route path="/audit-log" element={<ProtectedRoute><AuditLog /></ProtectedRoute>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
