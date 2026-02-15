@@ -5,8 +5,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { User, Building2, Users } from "lucide-react";
+import { User, Building2, Users, Key, Copy, Trash2, Plus } from "lucide-react";
 import StatusBadge from "@/components/StatusBadge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { format } from "date-fns";
 
 export default function Settings() {
   const { user } = useAuth();
@@ -16,6 +24,13 @@ export default function Settings() {
   const [members, setMembers] = useState<any[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // API Keys state
+  const [apiKeys, setApiKeys] = useState<any[]>([]);
+  const [newKeyName, setNewKeyName] = useState("");
+  const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [keyDialogOpen, setKeyDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -31,7 +46,6 @@ export default function Settings() {
         setDisplayName(prof.display_name ?? "");
         setTenant(prof.tenants);
 
-        // Get team members
         const { data: roles } = await supabase
           .from("user_roles")
           .select("*")
@@ -49,6 +63,15 @@ export default function Settings() {
             }))
           );
         }
+
+        // Fetch API keys
+        const { data: keys } = await supabase
+          .from("api_keys")
+          .select("*")
+          .eq("tenant_id", prof.tenant_id)
+          .is("revoked_at", null)
+          .order("created_at", { ascending: false });
+        setApiKeys(keys ?? []);
       }
     };
     fetchData();
@@ -67,6 +90,63 @@ export default function Settings() {
       toast({ title: "Saved", description: "Profile updated successfully." });
     }
     setSaving(false);
+  };
+
+  const generateApiKey = async () => {
+    if (!user || !profile || !newKeyName.trim()) return;
+    setCreatingKey(true);
+
+    // Generate a random key
+    const rawKey = `pcc_${crypto.randomUUID().replace(/-/g, "")}`;
+    const prefix = rawKey.slice(0, 12);
+
+    // Hash with SubtleCrypto
+    const encoder = new TextEncoder();
+    const hashBuffer = await crypto.subtle.digest("SHA-256", encoder.encode(rawKey));
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    const keyHash = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+
+    const { error } = await supabase.from("api_keys").insert({
+      tenant_id: profile.tenant_id,
+      name: newKeyName.trim(),
+      key_hash: keyHash,
+      key_prefix: prefix,
+      created_by: user.id,
+    });
+
+    if (error) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } else {
+      setGeneratedKey(rawKey);
+      // Refresh keys list
+      const { data: keys } = await supabase
+        .from("api_keys")
+        .select("*")
+        .eq("tenant_id", profile.tenant_id)
+        .is("revoked_at", null)
+        .order("created_at", { ascending: false });
+      setApiKeys(keys ?? []);
+    }
+    setCreatingKey(false);
+  };
+
+  const revokeKey = async (keyId: string) => {
+    const { error } = await supabase
+      .from("api_keys")
+      .update({ revoked_at: new Date().toISOString() })
+      .eq("id", keyId);
+
+    if (error) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } else {
+      setApiKeys((prev) => prev.filter((k) => k.id !== keyId));
+      toast({ title: "Revoked", description: "API key has been revoked." });
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    toast({ title: "Copied", description: "API key copied to clipboard." });
   };
 
   return (
@@ -118,6 +198,85 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      {/* API Keys */}
+      <div className="bg-card border border-border rounded-lg p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <Key className="w-4 h-4" /> API Keys
+          </h2>
+          <Dialog open={keyDialogOpen} onOpenChange={(open) => {
+            setKeyDialogOpen(open);
+            if (!open) {
+              setGeneratedKey(null);
+              setNewKeyName("");
+            }
+          }}>
+            <DialogTrigger asChild>
+              <Button size="sm" variant="outline">
+                <Plus className="w-3 h-3 mr-1" /> New Key
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Create API Key</DialogTitle>
+              </DialogHeader>
+              {generatedKey ? (
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Copy this key now — it won't be shown again.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Input value={generatedKey} readOnly className="font-mono text-xs" />
+                    <Button size="icon" variant="outline" onClick={() => copyToClipboard(generatedKey)}>
+                      <Copy className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <Button onClick={() => { setKeyDialogOpen(false); setGeneratedKey(null); setNewKeyName(""); }} className="w-full">
+                    Done
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>Key Name</Label>
+                    <Input
+                      value={newKeyName}
+                      onChange={(e) => setNewKeyName(e.target.value)}
+                      placeholder="e.g. Production, CI/CD"
+                    />
+                  </div>
+                  <Button onClick={generateApiKey} disabled={creatingKey || !newKeyName.trim()} className="w-full">
+                    {creatingKey ? "Generating..." : "Generate Key"}
+                  </Button>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        {apiKeys.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No API keys created yet</p>
+        ) : (
+          <div className="space-y-2">
+            {apiKeys.map((k) => (
+              <div key={k.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-md">
+                <div className="min-w-0">
+                  <span className="text-sm font-medium">{k.name}</span>
+                  <span className="text-xs text-muted-foreground ml-2 font-mono">{k.key_prefix}…</span>
+                  <p className="text-xs text-muted-foreground">
+                    Created {format(new Date(k.created_at), "MMM d, yyyy")}
+                    {k.last_used_at && ` · Last used ${format(new Date(k.last_used_at), "MMM d")}`}
+                  </p>
+                </div>
+                <Button size="icon" variant="ghost" onClick={() => revokeKey(k.id)} className="text-destructive hover:text-destructive">
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Team Members */}
       <div className="bg-card border border-border rounded-lg p-6 space-y-4">
