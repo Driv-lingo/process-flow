@@ -1,7 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { getUser } from "../_shared/supabase.ts";
-import { getServiceClient } from "../_shared/supabase.ts";
+import { getUser, getServiceClient } from "../_shared/supabase.ts";
 import { createTinyFishRun } from "../_shared/tinyfish.ts";
 
 serve(async (req) => {
@@ -85,57 +84,61 @@ serve(async (req) => {
       );
     }
 
+    // Update status to running
+    await db.from("process_runs").update({
+      status: "running",
+      started_at: new Date().toISOString(),
+    }).eq("id", run.id);
+
+    await db.from("run_events").insert({
+      run_id: run.id,
+      event_type: "started",
+      payload: {},
+    });
+
     // Execute via TinyFish
     try {
-      const tfResult = await createTinyFishRun({
-        url: (input_data as any)?.url ?? "about:blank",
-        instructions: version.instructions ?? "",
-        input_data,
-        browser_profile: version.browser_profile as "lite" | "stealth",
-      });
+      const goal = version.instructions ?? "Complete the task";
+      const url = (input_data as any)?.url ?? "about:blank";
 
-      // Update run with TinyFish data
+      const tfResult = await createTinyFishRun({ url, goal, input_data });
+
+      // Update run with result
       await db.from("process_runs").update({
         tinyfish_run_id: tfResult.id,
-        streaming_url: tfResult.streamingUrl ?? null,
-        status: "running",
-        started_at: new Date().toISOString(),
+        status: "completed",
+        completed_at: new Date().toISOString(),
+        output_data: tfResult.result ?? {},
+        goal_success: true,
       }).eq("id", run.id);
-
-      // Store streaming URL as evidence artifact
-      if (tfResult.streamingUrl) {
-        await db.from("evidence_artifacts").insert({
-          run_id: run.id,
-          artifact_type: "streaming_url",
-          url: tfResult.streamingUrl,
-          ttl_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-          metadata: { tinyfish_run_id: tfResult.id },
-        });
-      }
 
       await db.from("run_events").insert({
         run_id: run.id,
-        event_type: "started",
+        event_type: "completed",
         payload: { tinyfish_run_id: tfResult.id },
       });
 
       return new Response(
         JSON.stringify({
           run_id: run.id,
-          tinyfish_run_id: tfResult.id,
-          streaming_url: tfResult.streamingUrl,
-          status: "running",
+          status: "completed",
+          output: tfResult.result,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     } catch (tfError: unknown) {
-      // Mark run as failed if TinyFish call fails
-      await db.from("process_runs").update({ status: "failed" }).eq("id", run.id);
+      await db.from("process_runs").update({
+        status: "failed",
+        completed_at: new Date().toISOString(),
+        goal_success: false,
+      }).eq("id", run.id);
+
       await db.from("run_events").insert({
         run_id: run.id,
         event_type: "error",
         payload: { message: tfError instanceof Error ? tfError.message : "Unknown TinyFish error" },
       });
+
       throw tfError;
     }
   } catch (error: unknown) {
