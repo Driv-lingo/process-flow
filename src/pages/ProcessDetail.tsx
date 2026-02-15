@@ -28,6 +28,8 @@ export default function ProcessDetail() {
   const [browserProfile, setBrowserProfile] = useState("lite");
   const [creating, setCreating] = useState(false);
   const [running, setRunning] = useState(false);
+  const [runOpen, setRunOpen] = useState(false);
+  const [runInput, setRunInput] = useState("{}");
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -35,12 +37,15 @@ export default function ProcessDetail() {
     if (!user || !id) return;
     setRunning(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      let parsedInput = {};
+      try { parsedInput = JSON.parse(runInput); } catch { parsedInput = {}; }
       const res = await supabase.functions.invoke("run-process", {
-        body: { process_id: id, input_data: {} },
+        body: { process_id: id, input_data: parsedInput },
       });
       if (res.error) throw new Error(res.error.message);
       const result = res.data;
+      setRunOpen(false);
+      setRunInput("{}");
       toast({
         title: result.status === "pending_approval" ? "Approval Required" : "Run Started",
         description: result.status === "pending_approval"
@@ -107,10 +112,32 @@ export default function ProcessDetail() {
           {process.description && <p className="text-sm text-muted-foreground mt-1">{process.description}</p>}
           <div className="mt-2"><StatusBadge status={process.status} /></div>
         </div>
-        <Button onClick={handleRunProcess} disabled={running || versions.length === 0}>
-          <Play className="w-4 h-4 mr-2" />
-          {running ? "Starting..." : "Run Process"}
-        </Button>
+        <Dialog open={runOpen} onOpenChange={setRunOpen}>
+          <DialogTrigger asChild>
+            <Button disabled={versions.length === 0}>
+              <Play className="w-4 h-4 mr-2" />
+              Run Process
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Run Process</DialogTitle></DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Input Data (JSON)</Label>
+                <Textarea
+                  value={runInput}
+                  onChange={(e) => setRunInput(e.target.value)}
+                  className="font-mono text-xs"
+                  rows={6}
+                  placeholder='{"url": "https://example.com", ...}'
+                />
+              </div>
+              <Button onClick={handleRunProcess} className="w-full" disabled={running}>
+                {running ? "Starting..." : "Execute Run"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {/* Versions */}

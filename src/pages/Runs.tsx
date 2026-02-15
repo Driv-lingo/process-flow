@@ -12,18 +12,28 @@ export default function Runs() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
 
+  const fetchRuns = async () => {
+    let query = supabase
+      .from("process_runs")
+      .select("*, processes(name)")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (filter !== "all") query = query.eq("status", filter);
+    const { data } = await query;
+    setRuns(data ?? []);
+  };
+
+  useEffect(() => { fetchRuns(); }, [filter]);
+
+  // Realtime subscription for run updates
   useEffect(() => {
-    const fetch = async () => {
-      let query = supabase
-        .from("process_runs")
-        .select("*, processes(name)")
-        .order("created_at", { ascending: false })
-        .limit(100);
-      if (filter !== "all") query = query.eq("status", filter);
-      const { data } = await query;
-      setRuns(data ?? []);
-    };
-    fetch();
+    const channel = supabase
+      .channel("runs-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "process_runs" }, () => {
+        fetchRuns();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
   }, [filter]);
 
   const filtered = runs.filter((r) =>

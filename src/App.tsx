@@ -13,6 +13,7 @@ import Runs from "@/pages/Runs";
 import RunDetail from "@/pages/RunDetail";
 import Approvals from "@/pages/Approvals";
 import DriftTests from "@/pages/DriftTests";
+import Settings from "@/pages/Settings";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -47,6 +48,7 @@ const App = () => (
           <Route path="/runs/:id" element={<ProtectedRoute><RunDetail /></ProtectedRoute>} />
           <Route path="/approvals" element={<ProtectedRoute><Approvals /></ProtectedRoute>} />
           <Route path="/drift-tests" element={<ProtectedRoute><DriftTests /></ProtectedRoute>} />
+          <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

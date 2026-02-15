@@ -5,6 +5,7 @@ import {
   Play,
   CheckCircle2,
   FlaskConical,
+  Settings,
   LogOut,
   Menu,
   X,
@@ -19,6 +20,7 @@ const navItems = [
   { to: "/runs", icon: Play, label: "Runs" },
   { to: "/approvals", icon: CheckCircle2, label: "Approvals" },
   { to: "/drift-tests", icon: FlaskConical, label: "Drift Tests" },
+  { to: "/settings", icon: Settings, label: "Settings" },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
