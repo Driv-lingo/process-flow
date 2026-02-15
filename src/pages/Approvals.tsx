@@ -24,14 +24,15 @@ export default function Approvals() {
 
   const handleDecision = async (approvalId: string, decision: "approved" | "rejected") => {
     if (!user) return;
-    const { error } = await supabase
-      .from("approvals")
-      .update({ status: decision, decided_by: user.id, decided_at: new Date().toISOString() })
-      .eq("id", approvalId);
-    if (error) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    } else {
+    try {
+      const res = await supabase.functions.invoke("handle-approval", {
+        body: { approval_id: approvalId, decision },
+      });
+      if (res.error) throw new Error(res.error.message);
+      toast({ title: `Approval ${decision}`, description: `The run has been ${decision}.` });
       fetchApprovals();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     }
   };
 
