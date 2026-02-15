@@ -37,6 +37,16 @@ export default function RunDetail() {
 
   useEffect(() => { fetchRun(); }, [id]);
 
+  // Auto-poll every 5s while run is active
+  useEffect(() => {
+    if (!run) return;
+    const activeStatuses = ["pending", "pending_approval", "running", "retrying"];
+    if (!activeStatuses.includes(run.status)) return;
+
+    const interval = setInterval(() => fetchRun(), 5000);
+    return () => clearInterval(interval);
+  }, [run?.status, id]);
+
   // Realtime: subscribe to run status changes and new events
   useEffect(() => {
     if (!id) return;
