@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import StatusBadge from "@/components/StatusBadge";
-import { Plus, Code2, Shield, Play } from "lucide-react";
+import { Plus, Code2, Shield, Play, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
@@ -19,6 +19,9 @@ export default function ProcessDetail() {
   const [versions, setVersions] = useState<any[]>([]);
   const [policies, setPolicies] = useState<any[]>([]);
   const [versionOpen, setVersionOpen] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [policyName, setPolicyName] = useState("");
+  const [policyType, setPolicyType] = useState("approval");
   const [inputSchema, setInputSchema] = useState("{}");
   const [outputSchema, setOutputSchema] = useState("{}");
   const [instructions, setInstructions] = useState("");
@@ -183,9 +186,54 @@ export default function ProcessDetail() {
 
       {/* Policies */}
       <div>
-        <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
-          <Shield className="w-4 h-4" /> Policies
-        </h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            <Shield className="w-4 h-4" /> Policies
+          </h2>
+          <Dialog open={policyOpen} onOpenChange={setPolicyOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm"><Plus className="w-3 h-3 mr-1" />Add Policy</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>Add Policy</DialogTitle></DialogHeader>
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                if (!id) return;
+                const { error } = await supabase.from("policies").insert({
+                  process_id: id,
+                  name: policyName,
+                  type: policyType,
+                  config: {},
+                });
+                if (error) {
+                  toast({ title: "Error", description: error.message, variant: "destructive" });
+                } else {
+                  setPolicyOpen(false);
+                  setPolicyName("");
+                  const { data } = await supabase.from("policies").select("*").eq("process_id", id);
+                  setPolicies(data ?? []);
+                }
+              }} className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Policy Name</Label>
+                  <Input value={policyName} onChange={(e) => setPolicyName(e.target.value)} placeholder="e.g. Require Manager Approval" required />
+                </div>
+                <div className="space-y-2">
+                  <Label>Type</Label>
+                  <Select value={policyType} onValueChange={setPolicyType}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="approval">Approval</SelectItem>
+                      <SelectItem value="retention">Retention</SelectItem>
+                      <SelectItem value="escalation">Escalation</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button type="submit" className="w-full">Create Policy</Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
         <div className="bg-card border border-border rounded-lg p-4">
           {policies.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-4">No policies configured</p>
@@ -193,8 +241,22 @@ export default function ProcessDetail() {
             <div className="space-y-2">
               {policies.map((pol) => (
                 <div key={pol.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-md">
-                  <span className="text-sm font-medium">{pol.name}</span>
-                  <StatusBadge status={pol.type} />
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-medium">{pol.name}</span>
+                    <StatusBadge status={pol.type} />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onClick={async () => {
+                      await supabase.from("policies").delete().eq("id", pol.id);
+                      const { data } = await supabase.from("policies").select("*").eq("process_id", id);
+                      setPolicies(data ?? []);
+                    }}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </Button>
                 </div>
               ))}
             </div>

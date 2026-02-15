@@ -10,6 +10,7 @@ import Dashboard from "@/pages/Dashboard";
 import Processes from "@/pages/Processes";
 import ProcessDetail from "@/pages/ProcessDetail";
 import Runs from "@/pages/Runs";
+import RunDetail from "@/pages/RunDetail";
 import Approvals from "@/pages/Approvals";
 import DriftTests from "@/pages/DriftTests";
 import NotFound from "./pages/NotFound";
@@ -43,6 +44,7 @@ const App = () => (
           <Route path="/processes" element={<ProtectedRoute><Processes /></ProtectedRoute>} />
           <Route path="/processes/:id" element={<ProtectedRoute><ProcessDetail /></ProtectedRoute>} />
           <Route path="/runs" element={<ProtectedRoute><Runs /></ProtectedRoute>} />
+          <Route path="/runs/:id" element={<ProtectedRoute><RunDetail /></ProtectedRoute>} />
           <Route path="/approvals" element={<ProtectedRoute><Approvals /></ProtectedRoute>} />
           <Route path="/drift-tests" element={<ProtectedRoute><DriftTests /></ProtectedRoute>} />
           <Route path="*" element={<NotFound />} />
