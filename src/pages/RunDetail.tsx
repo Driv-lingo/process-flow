@@ -19,13 +19,6 @@ export default function RunDetail() {
     if (showPolling) setPolling(true);
 
     try {
-      const res = await supabase.functions.invoke("get-run", {
-        body: {},
-        headers: {},
-      });
-
-      // Use query param approach - invoke with GET isn't straightforward, 
-      // so fetch run data directly + call edge function for TinyFish sync
       const [runRes, eventsRes, evidenceRes] = await Promise.all([
         supabase.from("process_runs").select("*, processes(name), process_versions(version)").eq("id", id).maybeSingle(),
         supabase.from("run_events").select("*").eq("run_id", id).order("created_at", { ascending: true }),
@@ -44,12 +37,32 @@ export default function RunDetail() {
 
   useEffect(() => { fetchRun(); }, [id]);
 
-  // Auto-poll running runs
+  // Realtime: subscribe to run status changes and new events
   useEffect(() => {
-    if (!run || !["running", "pending", "retrying"].includes(run.status)) return;
-    const interval = setInterval(() => fetchRun(), 5000);
-    return () => clearInterval(interval);
-  }, [run?.status]);
+    if (!id) return;
+
+    const channel = supabase
+      .channel(`run-detail-${id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "process_runs", filter: `id=eq.${id}` },
+        (payload) => {
+          setRun((prev: any) => prev ? { ...prev, ...payload.new } : prev);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "run_events", filter: `run_id=eq.${id}` },
+        (payload) => {
+          setEvents((prev) => [...prev, payload.new]);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [id]);
 
   if (loading) return <div className="text-muted-foreground">Loading...</div>;
   if (!run) return <div className="text-muted-foreground">Run not found</div>;
@@ -106,7 +119,6 @@ export default function RunDetail() {
 
       {/* Live stream + output */}
       <div className="grid md:grid-cols-2 gap-6">
-        {/* Streaming URL */}
         {run.streaming_url && (
           <div className="bg-card border border-border rounded-lg p-5">
             <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
@@ -124,7 +136,6 @@ export default function RunDetail() {
           </div>
         )}
 
-        {/* Output data */}
         {run.output_data && (
           <div className="bg-card border border-border rounded-lg p-5">
             <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
@@ -136,7 +147,6 @@ export default function RunDetail() {
           </div>
         )}
 
-        {/* Input data */}
         {run.input_data && Object.keys(run.input_data).length > 0 && (
           <div className="bg-card border border-border rounded-lg p-5">
             <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
