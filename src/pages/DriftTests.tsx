@@ -1,14 +1,28 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import StatusBadge from "@/components/StatusBadge";
-import { Play, Clock } from "lucide-react";
+import { Play, Clock, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function DriftTests() {
   const [tests, setTests] = useState<any[]>([]);
+  const [processes, setProcesses] = useState<any[]>([]);
+  const [open, setOpen] = useState(false);
+  const [testName, setTestName] = useState("");
+  const [processId, setProcessId] = useState("");
+  const [inputData, setInputData] = useState("{}");
+  const [expectedJson, setExpectedJson] = useState("{}");
+  const [schedule, setSchedule] = useState("");
   const { toast } = useToast();
+  const { user } = useAuth();
 
   const fetchTests = async () => {
     const { data } = await supabase
@@ -18,7 +32,36 @@ export default function DriftTests() {
     setTests(data ?? []);
   };
 
-  useEffect(() => { fetchTests(); }, []);
+  useEffect(() => {
+    fetchTests();
+    supabase.from("processes").select("id, name").order("name").then(({ data }) => setProcesses(data ?? []));
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const { data: profile } = await supabase.from("profiles").select("tenant_id").eq("user_id", user.id).maybeSingle();
+    if (!profile) return;
+    const { error } = await supabase.from("drift_tests").insert({
+      name: testName,
+      process_id: processId,
+      tenant_id: profile.tenant_id,
+      input_data: JSON.parse(inputData),
+      expected_json: JSON.parse(expectedJson),
+      schedule: schedule || null,
+    });
+    if (error) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } else {
+      setOpen(false);
+      setTestName("");
+      setProcessId("");
+      setInputData("{}");
+      setExpectedJson("{}");
+      setSchedule("");
+      fetchTests();
+    }
+  };
 
   const handleRunNow = async (testId: string) => {
     try {
@@ -35,9 +78,49 @@ export default function DriftTests() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Drift Tests</h1>
-        <p className="text-sm text-muted-foreground mt-1">Validate process outputs haven't changed unexpectedly</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Drift Tests</h1>
+          <p className="text-sm text-muted-foreground mt-1">Validate process outputs haven't changed unexpectedly</p>
+        </div>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button><Plus className="w-4 h-4 mr-2" />New Test</Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Create Drift Test</DialogTitle></DialogHeader>
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div className="space-y-2">
+                <Label>Test Name</Label>
+                <Input value={testName} onChange={(e) => setTestName(e.target.value)} placeholder="e.g. Invoice price check" required />
+              </div>
+              <div className="space-y-2">
+                <Label>Process</Label>
+                <Select value={processId} onValueChange={setProcessId}>
+                  <SelectTrigger><SelectValue placeholder="Select a process" /></SelectTrigger>
+                  <SelectContent>
+                    {processes.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Input Data (JSON)</Label>
+                <Textarea value={inputData} onChange={(e) => setInputData(e.target.value)} className="font-mono text-xs" rows={3} />
+              </div>
+              <div className="space-y-2">
+                <Label>Expected Output (JSON)</Label>
+                <Textarea value={expectedJson} onChange={(e) => setExpectedJson(e.target.value)} className="font-mono text-xs" rows={3} />
+              </div>
+              <div className="space-y-2">
+                <Label>Schedule (optional cron)</Label>
+                <Input value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="e.g. 0 9 * * 1 (Monday 9am)" />
+              </div>
+              <Button type="submit" className="w-full" disabled={!processId}>Create Test</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
 
       <div className="bg-card border border-border rounded-lg overflow-hidden">

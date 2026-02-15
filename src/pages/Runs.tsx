@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import StatusBadge from "@/components/StatusBadge";
 import { Input } from "@/components/ui/input";
@@ -77,8 +78,12 @@ export default function Runs() {
               <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">No runs found</td></tr>
             ) : (
               filtered.map((run) => (
-                <tr key={run.id} className="border-b border-border last:border-0 table-row-interactive">
-                  <td className="px-4 py-3 font-medium">{run.processes?.name ?? "—"}</td>
+                <tr key={run.id} className="border-b border-border last:border-0 table-row-interactive" onClick={() => {}}>
+                  <td className="px-4 py-3 font-medium">
+                    <Link to={`/runs/${run.id}`} className="hover:text-primary transition-colors">
+                      {run.processes?.name ?? "—"}
+                    </Link>
+                  </td>
                   <td className="px-4 py-3"><StatusBadge status={run.status} /></td>
                   <td className="px-4 py-3 hidden md:table-cell">
                     {run.goal_success === null ? (
