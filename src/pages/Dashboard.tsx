@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Play, CheckCircle2, XCircle, Clock } from "lucide-react";
 import StatusBadge from "@/components/StatusBadge";
@@ -15,29 +16,39 @@ export default function Dashboard() {
   const [stats, setStats] = useState<Stats>({ runsToday: 0, failures: 0, pendingApprovals: 0, activeProcesses: 0 });
   const [recentRuns, setRecentRuns] = useState<any[]>([]);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+  const fetchData = useCallback(async () => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-      const [runsRes, failsRes, approvalsRes, processesRes, recentRes] = await Promise.all([
-        supabase.from("process_runs").select("id", { count: "exact", head: true }).gte("created_at", today.toISOString()),
-        supabase.from("process_runs").select("id", { count: "exact", head: true }).eq("status", "failed").gte("created_at", today.toISOString()),
-        supabase.from("approvals").select("id", { count: "exact", head: true }).eq("status", "pending"),
-        supabase.from("processes").select("id", { count: "exact", head: true }).eq("status", "active"),
-        supabase.from("process_runs").select("*, processes(name)").order("created_at", { ascending: false }).limit(10),
-      ]);
+    const [runsRes, failsRes, approvalsRes, processesRes, recentRes] = await Promise.all([
+      supabase.from("process_runs").select("id", { count: "exact", head: true }).gte("created_at", today.toISOString()),
+      supabase.from("process_runs").select("id", { count: "exact", head: true }).eq("status", "failed").gte("created_at", today.toISOString()),
+      supabase.from("approvals").select("id", { count: "exact", head: true }).eq("status", "pending"),
+      supabase.from("processes").select("id", { count: "exact", head: true }).eq("status", "active"),
+      supabase.from("process_runs").select("*, processes(name)").order("created_at", { ascending: false }).limit(10),
+    ]);
 
-      setStats({
-        runsToday: runsRes.count ?? 0,
-        failures: failsRes.count ?? 0,
-        pendingApprovals: approvalsRes.count ?? 0,
-        activeProcesses: processesRes.count ?? 0,
-      });
-      setRecentRuns(recentRes.data ?? []);
-    };
-    fetchData();
+    setStats({
+      runsToday: runsRes.count ?? 0,
+      failures: failsRes.count ?? 0,
+      pendingApprovals: approvalsRes.count ?? 0,
+      activeProcesses: processesRes.count ?? 0,
+    });
+    setRecentRuns(recentRes.data ?? []);
   }, []);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Realtime subscription for dashboard auto-refresh
+  useEffect(() => {
+    const channel = supabase
+      .channel("dashboard-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "process_runs" }, () => {
+        fetchData();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [fetchData]);
 
   const statCards = [
     { label: "Runs Today", value: stats.runsToday, icon: Play, color: "text-primary" },
@@ -83,7 +94,11 @@ export default function Dashboard() {
               ) : (
                 recentRuns.map((run) => (
                   <tr key={run.id} className="border-b border-border last:border-0 table-row-interactive">
-                    <td className="px-4 py-3 font-medium">{run.processes?.name ?? "—"}</td>
+                    <td className="px-4 py-3 font-medium">
+                      <Link to={`/runs/${run.id}`} className="hover:text-primary transition-colors">
+                        {run.processes?.name ?? "—"}
+                      </Link>
+                    </td>
                     <td className="px-4 py-3"><StatusBadge status={run.status} /></td>
                     <td className="px-4 py-3 hidden md:table-cell">
                       {run.goal_success === null ? (
