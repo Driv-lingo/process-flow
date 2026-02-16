@@ -28,8 +28,71 @@ serve(async (req) => {
     if (error) throw error;
     if (!run) throw new Error("Run not found");
 
-    // If run is still running and has a TinyFish run ID, poll TinyFish for updates
-    if (run.status === "running" && run.tinyfish_run_id) {
+    // --- FALLBACK: If run is stuck in "pending" for >15s, trigger execute-run ---
+    if (run.status === "pending" && !run.tinyfish_run_id) {
+      const createdAt = new Date(run.created_at).getTime();
+      const now = Date.now();
+      if (now - createdAt > 15_000) {
+        console.log("Pending run detected without TinyFish ID, triggering execute-run fallback");
+        const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+        const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+        // Fire-and-forget — execute-run handles its own locking
+        const execController = new AbortController();
+        setTimeout(() => execController.abort(), 3000);
+
+        fetch(`${supabaseUrl}/functions/v1/execute-run`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${serviceKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ run_id: run.id }),
+          signal: execController.signal,
+        }).catch(() => {});
+      }
+
+      // Return current state — next poll will see updated status
+      return new Response(
+        JSON.stringify({ ...run, events: [], evidence: [] }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // --- Handle runs with placeholder IDs (legacy stuck runs) ---
+    if (run.status === "running" && run.tinyfish_run_id?.startsWith("pending-")) {
+      const createdAt = new Date(run.created_at).getTime();
+      const now = Date.now();
+      // If stuck for >5 minutes with a placeholder, mark as failed
+      if (now - createdAt > 300_000) {
+        const db = getServiceClient();
+        await db.from("process_runs").update({
+          status: "failed",
+          completed_at: new Date().toISOString(),
+          goal_success: false,
+        }).eq("id", run.id);
+
+        await db.from("run_events").insert({
+          run_id: run.id,
+          event_type: "failed",
+          payload: { message: "Run timed out — TinyFish did not return a valid ID" },
+        });
+
+        return new Response(
+          JSON.stringify({ ...run, status: "failed", goal_success: false, events: [], evidence: [] }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      // Not old enough to fail — just return current state
+      return new Response(
+        JSON.stringify({ ...run, events: [], evidence: [] }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // --- If run is running with a real TinyFish ID, poll TinyFish ---
+    if (run.status === "running" && run.tinyfish_run_id && !run.tinyfish_run_id.startsWith("pending-")) {
       try {
         const tfRun = await getTinyFishRun(run.tinyfish_run_id);
         const db = getServiceClient();
@@ -64,7 +127,7 @@ serve(async (req) => {
             await db.from("run_events").insert({
               run_id: run.id,
               event_type: "retry",
-              payload: { 
+              payload: {
                 reason: "bot-block detected",
                 new_profile: nextProfile,
                 proxy,
@@ -83,8 +146,9 @@ serve(async (req) => {
             { headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
-      } catch {
-        // If TinyFish poll fails, return cached data
+      } catch (pollErr) {
+        console.error("TinyFish poll error:", pollErr);
+        // If poll fails, return cached data
       }
     }
 
