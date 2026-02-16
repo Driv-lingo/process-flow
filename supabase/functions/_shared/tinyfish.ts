@@ -167,9 +167,9 @@ async function submitTinyFishRunSync(params: TinyFishRunRequest): Promise<TinyFi
   }
 }
 
-/** Poll TinyFish for run status */
+/** Poll TinyFish for run status — uses /v1/runs/:id endpoint */
 export async function getTinyFishRun(runId: string): Promise<TinyFishRunResult> {
-  const res = await fetch(`${TINYFISH_BASE}/run/${runId}`, {
+  const res = await fetch(`https://agent.tinyfish.ai/v1/runs/${runId}`, {
     headers: {
       "X-API-Key": getApiKey(),
     },
