@@ -19,17 +19,45 @@ export default function RunDetail() {
     if (showPolling) setPolling(true);
 
     try {
-      const [runRes, eventsRes, evidenceRes] = await Promise.all([
-        supabase.from("process_runs").select("*, processes(name), process_versions(version)").eq("id", id).maybeSingle(),
-        supabase.from("run_events").select("*").eq("run_id", id).order("created_at", { ascending: true }),
-        supabase.from("evidence_artifacts").select("*").eq("run_id", id).order("created_at", { ascending: false }),
-      ]);
+      // Call get-run edge function which polls TinyFish and updates DB status
+      const { data: session } = await supabase.auth.getSession();
+      const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
 
-      setRun(runRes.data);
-      setEvents(eventsRes.data ?? []);
-      setEvidence(evidenceRes.data ?? []);
-    } catch {
-      // fallback
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const response = await fetch(
+        `${supabaseUrl}/functions/v1/get-run?run_id=${id}`,
+        {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "apikey": import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+          },
+        }
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch run");
+      const runData = await response.json();
+
+      if (runData.error) throw new Error(runData.error);
+
+      // Separate events and evidence from the response
+      const { events: runEvents, evidence: runEvidence, ...runInfo } = runData;
+      setRun(runInfo);
+      setEvents(runEvents ?? []);
+      setEvidence(runEvidence ?? []);
+    } catch (err) {
+      console.error("fetchRun error:", err);
+      // Fallback to direct DB query
+      try {
+        const [runRes, eventsRes, evidenceRes] = await Promise.all([
+          supabase.from("process_runs").select("*, processes(name), process_versions(version)").eq("id", id).maybeSingle(),
+          supabase.from("run_events").select("*").eq("run_id", id).order("created_at", { ascending: true }),
+          supabase.from("evidence_artifacts").select("*").eq("run_id", id).order("created_at", { ascending: false }),
+        ]);
+        setRun(runRes.data);
+        setEvents(eventsRes.data ?? []);
+        setEvidence(evidenceRes.data ?? []);
+      } catch {}
     }
     setLoading(false);
     setPolling(false);
