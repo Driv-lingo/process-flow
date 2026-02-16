@@ -1,7 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, getServiceClient } from "../_shared/supabase.ts";
-import { submitTinyFishRun } from "../_shared/tinyfish.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -62,7 +61,7 @@ serve(async (req) => {
 
     if (runError) throw runError;
 
-    // If needs approval, create approval request
+    // If needs approval, create approval request and return
     if (needsApproval) {
       await db.from("approvals").insert({
         process_id,
@@ -84,51 +83,33 @@ serve(async (req) => {
       );
     }
 
-    // Submit to TinyFish (fire-and-forget — returns immediately)
-    try {
-      const goal = version.instructions ?? "Complete the task";
-      const url = (input_data as any)?.url ?? "about:blank";
+    // Fire-and-forget: invoke execute-run edge function.
+    // execute-run runs independently with its own 150s budget.
+    // Even if this fetch times out or fails, execute-run continues processing.
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-      const tfResult = await submitTinyFishRun({ url, goal, input_data });
+    const execController = new AbortController();
+    setTimeout(() => execController.abort(), 5000); // 5s timeout — we don't need to wait
 
-      // Update run to running with TinyFish run ID
-      await db.from("process_runs").update({
-        status: "running",
-        started_at: new Date().toISOString(),
-        tinyfish_run_id: tfResult.id,
-        streaming_url: tfResult.streamingUrl ?? null,
-      }).eq("id", run.id);
+    fetch(`${supabaseUrl}/functions/v1/execute-run`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${serviceKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ run_id: run.id }),
+      signal: execController.signal,
+    }).catch((err) => {
+      // Expected: AbortError after 5s. execute-run is still running independently.
+      console.log("execute-run fire-and-forget:", err instanceof Error ? err.name : "unknown");
+    });
 
-      await db.from("run_events").insert({
-        run_id: run.id,
-        event_type: "started",
-        payload: { tinyfish_run_id: tfResult.id },
-      });
-
-      return new Response(
-        JSON.stringify({
-          run_id: run.id,
-          status: "running",
-          tinyfish_run_id: tfResult.id,
-          streaming_url: tfResult.streamingUrl,
-        }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    } catch (tfError: unknown) {
-      await db.from("process_runs").update({
-        status: "failed",
-        completed_at: new Date().toISOString(),
-        goal_success: false,
-      }).eq("id", run.id);
-
-      await db.from("run_events").insert({
-        run_id: run.id,
-        event_type: "error",
-        payload: { message: tfError instanceof Error ? tfError.message : "Unknown TinyFish error" },
-      });
-
-      throw tfError;
-    }
+    // Return immediately — client starts polling via get-run
+    return new Response(
+      JSON.stringify({ run_id: run.id, status: "pending" }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return new Response(

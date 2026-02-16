@@ -13,6 +13,16 @@ export interface TinyFishRunRequest {
   browser_profile?: "lite" | "stealth";
 }
 
+export interface TinyFishSubmitResult {
+  id: string;
+  streamingUrl?: string;
+  // Full result data when /run returns synchronously
+  status?: string;
+  goalSuccess?: boolean;
+  output?: unknown;
+  failureReason?: string;
+}
+
 export interface TinyFishRunResult {
   id: string;
   status: string;
@@ -23,10 +33,13 @@ export interface TinyFishRunResult {
   failureReason?: string;
 }
 
-/** Fire-and-forget: submit a run and return immediately with the run ID */
-export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ id: string; streamingUrl?: string }> {
-  // Use a 140s timeout — TinyFish /run is synchronous and waits for completion.
-  // Edge functions have a 150s limit, so we use 140s to leave room for DB writes.
+/**
+ * Submit a run to TinyFish. The /run endpoint is synchronous and blocks
+ * until completion, so this may take up to 140s. Returns the full result
+ * data including status, output, and goalSuccess when available.
+ */
+export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<TinyFishSubmitResult> {
+  // 140s timeout — Edge functions have a 150s limit, leaving 10s for DB writes.
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 140_000);
 
@@ -52,15 +65,19 @@ export async function submitTinyFishRun(params: TinyFishRunRequest): Promise<{ i
     }
 
     const data = await res.json();
+    console.log("TinyFish /run response:", JSON.stringify(data));
+
     return {
-      id: data.id ?? data.runId ?? crypto.randomUUID(),
+      id: data.id ?? data.runId ?? data.run_id ?? crypto.randomUUID(),
       streamingUrl: data.streamingUrl ?? data.streaming_url,
+      status: data.status,
+      goalSuccess: data.goalSuccess ?? data.goal_success,
+      output: data.output ?? data.result,
+      failureReason: data.failureReason ?? data.failure_reason,
     };
   } catch (err: unknown) {
     clearTimeout(timeoutId);
     if (err instanceof DOMException && err.name === "AbortError") {
-      // TinyFish didn't respond in time — return a placeholder ID
-      // The get-run poller will pick up the actual status later
       console.warn("TinyFish /run timed out after 140s, returning placeholder");
       return { id: `pending-${crypto.randomUUID()}` };
     }
@@ -90,55 +107,5 @@ export async function getTinyFishRun(runId: string): Promise<TinyFishRunResult> 
     goalSuccess: data.goalSuccess ?? data.goal_success,
     streamingUrl: data.streamingUrl,
     failureReason: data.failureReason ?? data.failure_reason,
-  };
-}
-
-/** Legacy: synchronous SSE run (kept for backward compat) */
-export async function createTinyFishRun(params: TinyFishRunRequest): Promise<TinyFishRunResult> {
-  const res = await fetch(`${TINYFISH_BASE}/run-sse`, {
-    method: "POST",
-    headers: {
-      "X-API-Key": getApiKey(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      url: params.url,
-      goal: params.goal,
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`TinyFish run failed [${res.status}]: ${body}`);
-  }
-
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let fullText = "";
-  let lastEventData: any = null;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    fullText += chunk;
-
-    const lines = chunk.split("\n");
-    for (const line of lines) {
-      if (line.startsWith("data: ")) {
-        try {
-          lastEventData = JSON.parse(line.slice(6));
-        } catch {
-          lastEventData = { text: line.slice(6) };
-        }
-      }
-    }
-  }
-
-  const runId = crypto.randomUUID();
-  return {
-    id: runId,
-    status: "completed",
-    result: lastEventData ?? { raw: fullText },
   };
 }
